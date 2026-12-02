@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings — Reli Store</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body data-palette="#B4341F,#00806B">
+
+<header class="bar">
+  <a class="brand" href="/">
+    <span class="brand-mark" aria-hidden="true"></span>
+    Reli Store
+  </a>
+  <nav class="bar-nav">
+    <span class="bar-here">Settings</span>
+    <a class="button-quiet" href="/">Back to report</a>
+  </nav>
+</header>
+
+<main class="admin">
+
+  <section class="store-head">
+    <h1>Report settings</h1>
+    <p class="lede">
+      How the customer report fetches its data, and how far away the database
+      should pretend to be. Changes apply to the report page immediately.
+    </p>
+  </section>
+
+  <section class="panel">
+    <form class="controls" id="settings-form">
+
+      <fieldset class="control">
+        <legend>Fetch strategy</legend>
+        <div class="segmented">
+          <label>
+            <input type="radio" name="strategy" value="n+1">
+            <span>One query per row</span>
+          </label>
+          <label>
+            <input type="radio" name="strategy" value="efficient">
+            <span>One query total</span>
+          </label>
+        </div>
+        <p class="control-note" id="strategy-note"></p>
+      </fieldset>
+
+      <fieldset class="control">
+        <legend><label for="latency">Database latency</label></legend>
+        <div class="slider">
+          <!-- max is replaced from /api/settings; this is the fallback. -->
+          <input type="range" id="latency" name="latency"
+                 min="0" max="100" step="0.5" value="2"
+                 list="latency-marks">
+          <output for="latency" id="latency-out">2.0 ms</output>
+        </div>
+        <datalist id="latency-marks">
+          <option value="0"></option>
+          <option value="2" label="same region"></option>
+          <option value="10"></option>
+          <option value="25" label="cross-region"></option>
+          <option value="50"></option>
+          <option value="100" label="cross-continent"></option>
+        </datalist>
+        <p class="control-note">
+          Postgres on this machine answers in well under a millisecond. Add
+          distance to see what a per-row fetch costs in production.
+        </p>
+        <p class="control-note control-estimate" id="latency-estimate"></p>
+      </fieldset>
+
+      <fieldset class="control">
+        <legend><label for="top">Customers listed</label></legend>
+        <div class="slider">
+          <input type="range" id="top" name="top" min="5" max="200" step="5" value="25">
+          <output for="top" id="top-out">25</output>
+        </div>
+        <p class="control-note">
+          How many rows the report page shows. The query cost is the same either
+          way — every customer is fetched regardless.
+        </p>
+      </fieldset>
+
+      <div class="control control-save">
+        <button type="submit" id="save">Save settings</button>
+        <p class="control-note" id="saved" role="status" aria-live="polite"></p>
+      </div>
+
+    </form>
+  </section>
+
+  <section class="admin-section">
+    <div class="section-head">
+      <h2>Measure the difference</h2>
+      <p>
+        Runs a report with the settings above without changing what the report
+        page uses. Each mark is one round trip, placed at the moment it was
+        issued; taller marks sit higher in the hierarchy.
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="trace-bar">
+        <button type="button" id="run">Run trace</button>
+        <p class="control-note" id="status" role="status" aria-live="polite">Ready</p>
+        <dl class="bar-counts" id="schema">
+          <div><dt>customers</dt><dd data-count="customers">—</dd></div>
+          <div><dt>orders</dt><dd data-count="orders">—</dd></div>
+          <div><dt>order items</dt><dd data-count="order_items">—</dd></div>
+        </dl>
+      </div>
+
+      <figure class="trace">
+        <div class="trace-plot">
+          <canvas id="canvas" role="img"
+                  aria-label="Timeline of database queries for each strategy"></canvas>
+          <div class="tooltip" id="tooltip" hidden></div>
+        </div>
+
+        <dl class="key">
+          <div class="key-item">
+            <dt><span class="swatch swatch-slow"></span>One query per row</dt>
+            <dd data-key="n+1">not run yet</dd>
+          </div>
+          <div class="key-item">
+            <dt><span class="swatch swatch-fast"></span>One query total</dt>
+            <dd data-key="efficient">not run yet</dd>
+          </div>
+          <div class="key-item key-depth">
+            <dt>Mark height</dt>
+            <dd>customers, then orders, then order items</dd>
+          </div>
+        </dl>
+      </figure>
+
+      <div class="readout-wrap">
+        <p class="readout-for" id="readout-for">No trace yet</p>
+        <dl class="readout">
+          <div><dt>Queries</dt><dd data-stat="queries">—</dd></div>
+          <div><dt>Elapsed</dt><dd data-stat="elapsed">—</dd></div>
+          <div><dt>Query time</dt><dd data-stat="db">—</dd></div>
+          <div><dt>Per query</dt><dd data-stat="per">—</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="admin-section" id="compare" hidden>
+    <div class="section-head">
+      <h2>Time to produce the report</h2>
+    </div>
+    <div class="bars" id="bars"></div>
+    <p class="compare-note" id="compare-note"></p>
+  </section>
+
+</main>
+
+<script src="/static/shared.js"></script>
+<script src="/static/settings.js"></script>
+</body>
+</html>

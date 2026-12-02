@@ -1,0 +1,86 @@
+# Reli Store on a single VM: app + Postgres + public reverse proxy.
+#
+#   cd deploy && docker compose up -d
+#
+# Values come from deploy/.env — see .env.deploy.example.
+
+name: reli-store
+
+services:
+  postgres:
+    image: postgres:14
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nplusone_demo
+      POSTGRES_USER: reli
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Deliberately no `ports:`. Postgres is reachable only on the compose network,
+    # never from the internet. This is also why it uses a password here, unlike
+    # the local Homebrew install's trust auth.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reli -d nplusone_demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DEMO_DSN: postgresql://reli:${POSTGRES_PASSWORD}@postgres:5432/nplusone_demo
+      PORT: "5001"
+      GUNICORN_THREADS: "16"
+      GUNICORN_TIMEOUT: "300"
+
+      # --- OpenTelemetry → New Relic -------------------------------------
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-ReliStoreService}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-https://otlp.nr-data.net}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:?set OTEL_EXPORTER_OTLP_HEADERS in deploy/.env}
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_COMPRESSION: gzip
+      OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: delta
+      OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT: "4095"
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED: "true"
+      # Stable HTTP semconv — without this New Relic's OTel charts stay empty.
+      OTEL_SEMCONV_STABILITY_OPT_IN: http
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
+      # Distinguish this deployment from a laptop run.
+      OTEL_RESOURCE_ATTRIBUTES: service.instance.id=${INSTANCE_ID:-azure-vm},deployment.environment=${DEPLOY_ENV:-demo}
+    # Not published either: Caddy is the only way in.
+    expose:
+      - "5001"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"    # kept open: ACME HTTP-01 challenge and the http→https redirect
+      - "443:443"
+      - "443:443/udp"  # HTTP/3
+    environment:
+      # The hostname Caddy serves and requests a certificate for. deploy.sh takes
+      # it from VM_FQDN in deploy/.vm. Falls back to the IP, which disables TLS —
+      # Let's Encrypt cannot issue for an IP address.
+      SITE_HOST: ${SITE_HOST:?set SITE_HOST in deploy/.env (deploy.sh does this)}
+      # bcrypt hash produced by deploy.sh; guards /settings and the write API.
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?run deploy/deploy.sh, which generates this}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+
+volumes:
+  pgdata:
+  caddydata:
+  caddyconfig:

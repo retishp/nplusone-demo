@@ -1,0 +1,48 @@
+# Public entry point, served over HTTPS.
+#
+# The site address is a real hostname rather than an IP, because Let's Encrypt
+# cannot issue a certificate for an IP address. Azure gives every public IP a
+# free <label>.<region>.cloudapp.azure.com name; SITE_HOST is set from
+# deploy/.env, which deploy.sh writes from the FQDN recorded in deploy/.vm.
+#
+# With a hostname and no `auto_https off`, Caddy obtains and renews the
+# certificate by itself and redirects http:// to https:// automatically. That
+# redirect is why port 80 must stay open in the NSG — Let's Encrypt's HTTP-01
+# challenge is answered there.
+
+{
+	# No admin API inside the container.
+	admin off
+}
+
+{$SITE_HOST} {
+	encode gzip
+
+	# --- Protected: anything that can change behaviour or cost real work ----
+	#
+	# The settings page can set a 100 ms latency, which makes every report take
+	# about two minutes, and the trace endpoint runs 1,195 queries on demand.
+	# Both stay behind a password even though the report itself is public.
+	@admin path /settings /api/settings /api/settings/* /api/run /api/run/*
+	basic_auth @admin {
+		{$ADMIN_USER} {$ADMIN_PASSWORD_HASH}
+	}
+
+	# --- Streaming ----------------------------------------------------------
+	#
+	# /api/run is server-sent events. Without flush_interval -1 Caddy buffers the
+	# response and the trace appears all at once at the end, instead of drawing
+	# one mark per query as it happens.
+	@sse path /api/run
+	reverse_proxy @sse app:5001 {
+		flush_interval -1
+	}
+
+	# --- Everything else ----------------------------------------------------
+	reverse_proxy app:5001
+
+	log {
+		output stdout
+		format console
+	}
+}

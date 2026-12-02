@@ -1,0 +1,27 @@
+#cloud-config
+# Runs once at first boot. Installs Docker from Docker's own repository (the
+# Ubuntu-packaged docker.io lags and lacks the compose plugin) and puts the
+# admin user in the docker group so deploy.sh does not need sudo.
+
+package_update: true
+
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+
+runcmd:
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - >
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc]
+    https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable"
+    > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  # The default admin user; harmless if the name differs.
+  - usermod -aG docker azureuser || true
+  # Marker deploy.sh can check.
+  - touch /var/lib/cloud/docker-ready

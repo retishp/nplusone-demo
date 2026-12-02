@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+
+# Holds a real New Relic license key.
+.env
+
+# Deployment state and secrets, written by deploy/*.sh
+deploy/.env
+deploy/.env.secrets
+deploy/.vm
